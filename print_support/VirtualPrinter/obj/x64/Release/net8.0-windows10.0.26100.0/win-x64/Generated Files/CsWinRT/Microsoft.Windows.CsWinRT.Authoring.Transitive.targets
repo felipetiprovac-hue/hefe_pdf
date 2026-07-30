@@ -1,0 +1,42 @@
+<!-- This file was produced from C#/WinRT -->
+<Project ToolsVersion="14.0" xmln="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <!-- Add the hosting dlls to references so they get binplaced -->
+    <ResolveReferencesDependsOn>HefePdf_PrintSupport_VirtualPrinterCopyAuthoringDlls;$(ResolveReferencesDependsOn)</ResolveReferencesDependsOn>
+    <!-- Add authored component's winmd to references before C++/WinRT runs -->
+    <BuildDependsOn>HefePdf_PrintSupport_VirtualPrinterAddAuthoredWinMDReference;$(BuildDependsOn)</BuildDependsOn>
+  </PropertyGroup>
+  <PropertyGroup>
+    <_NormalizedPlatform Condition="'$(Platform)' == 'Win32'">x86</_NormalizedPlatform>
+    <_NormalizedPlatform Condition="'$(_NormalizedPlatform)' == ''">$(Platform)</_NormalizedPlatform>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Managed, WinRT and SDK.NET dlls -->
+    <HostingAssets Include="$(MSBuildThisFileDirectory)..\lib\net*.0*\*.dll" />
+    <!-- Managed DLLs from packages the component depends on -->
+    <HostingAssets Include="$(MSBuildThisFileDirectory)..\build\native\*.dll" />
+    <!-- Add the runtimeconfig.json -->
+    <HostingAssets Include="$(MSBuildThisFileDirectory)..\build\native\WinRT.Host.runtimeconfig.json" />
+    <!-- Get the proper WinRT.Host.dll -->
+    <HostingAssets Include="$(MSBuildThisFileDirectory)..\hosting\$(_NormalizedPlatform)\native\WinRT.Host.dll" />
+    <HostingAssets Include="$(MSBuildThisFileDirectory)..\hosting\$(_NormalizedPlatform)\native\en-us\WinRT.Host.dll.mui" />
+  </ItemGroup>
+  <!-- Add the WinMD file as a reference of the native app so a projection gets made -->
+  <Target Name="HefePdf_PrintSupport_VirtualPrinterAddAuthoredWinMDReference" Outputs="@(Reference)">
+    <ItemGroup Condition="'$(TargetFramework)' == 'native' OR '$(TargetFramework)' == ''">
+      <Reference Include="$(MSBuildThisFileDirectory)..\lib\net*\winmd\*.winmd">
+        <IsWinMDFile>true</IsWinMDFile>
+        <Implementation>WinRT.Host.dll</Implementation>
+      </Reference>
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' != 'native' AND '$(TargetFramework)' != ''">
+      <ReferenceCopyLocalPaths Include="$(MSBuildThisFileDirectory)..\lib\net*\winmd\*.winmd" />
+    </ItemGroup>
+  </Target>
+  <!-- Make sure the runtime assets are available to the app -->
+  <Target Name="HefePdf_PrintSupport_VirtualPrinterCopyAuthoringDlls" Condition="'$(TargetFramework)' == 'native' OR '$(TargetFramework)' == ''" Outputs="@(ReferenceCopyLocalPaths)">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Include="@(HostingAssets)" />
+    </ItemGroup>
+  </Target>
+</Project>

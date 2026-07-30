@@ -1,0 +1,12 @@
+============================= test session starts =============================
+platform win32 -- Python 3.14.5, pytest-9.1.1, pluggy-1.6.0 -- D:\HeFe PDF_v2\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+PySide6 6.11.1 -- Qt runtime 6.11.1 -- Qt compiled 6.11.1
+rootdir: D:\HeFe PDF_v2
+configfile: pyproject.toml
+plugins: qt-4.5.0
+collecting ... collected 5 items
+
+tests/gui/test_main_window.py::test_initial_state_exposes_available_actions PASSED
+tests/gui/test_main_window.py::test_home_ribbon_places_printing_after_documents PASSED
+tests/gui/test_main_window.py::test_print_action_sends_all_pages_to_background_service FAILED

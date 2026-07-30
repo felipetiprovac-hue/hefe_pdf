@@ -1,0 +1,7 @@
+-target net8.0
+-input C:\Windows\System32\WinMetadata
+-input 
+-output "D:\HeFe PDF_v2\print_support\VirtualPrinter\obj\x64\Release\net8.0-windows10.0.26100.0\win-x64\Generated Files\CsWinRT"
+
+-exclude Windows
+-exclude Microsoft

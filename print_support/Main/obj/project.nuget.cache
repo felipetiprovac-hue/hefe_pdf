@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "sTox9uVmwZs=",
+  "success": true,
+  "projectFilePath": "D:\\HeFe PDF_v2\\print_support\\Main\\HefePdf.PrintSupport.Main.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\felipe.peres\\.nuget\\packages\\microsoft.windows.cswinrt\\2.2.0\\microsoft.windows.cswinrt.2.2.0.nupkg.sha512",
+    "C:\\Users\\felipe.peres\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.26100.56\\microsoft.windows.sdk.net.ref.10.0.26100.56.nupkg.sha512"
+  ],
+  "logs": []
+}
