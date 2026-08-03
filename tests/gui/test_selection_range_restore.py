@@ -73,9 +73,9 @@ def test_restore_deleted_pages_action_rebuilds_preview_and_supports_undo(
     qtbot.waitUntil(lambda: window.session.is_active, timeout=10_000)
     _wait_until_idle(qtbot, window)
     monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes),
+        window,
+        "_ask_question",
+        lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes,
     )
     window._apply_page_selection({1})
     window.delete_selected_pages()

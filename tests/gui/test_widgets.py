@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QToolButton
 
 import hefe_pdf.services.thumbnail_service as thumbnail_module
 from hefe_pdf.config import ZOOM_MAX
+from hefe_pdf.resources.icons import application_icon, brand_logo_pixmap
 from hefe_pdf.services.thumbnail_service import ThumbnailService
 from hefe_pdf.ui.widgets import StepSpinBox
 from hefe_pdf.ui.widgets.thumbnail_list import ThumbnailList
@@ -27,6 +28,18 @@ def test_zoom_selector_parses_percent_and_clamps(qtbot) -> None:  # type: ignore
     assert spy.count() == 2
     assert spy.at(0)[0] == pytest.approx(1.505)
     assert spy.at(1)[0] == ZOOM_MAX
+
+
+def test_brand_assets_load_as_pixmaps(qtbot) -> None:  # type: ignore[no-untyped-def]
+    del qtbot
+
+    logo = brand_logo_pixmap(314, 138)
+    icon = application_icon()
+
+    assert not logo.isNull()
+    assert logo.width() <= 314
+    assert logo.height() <= 138
+    assert not icon.pixmap(64, 64).isNull()
 
 
 def test_zoom_selector_ignores_invalid_text(qtbot) -> None:  # type: ignore[no-untyped-def]

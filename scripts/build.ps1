@@ -17,6 +17,8 @@ $PyInstallerArguments = @(
     "--noconfirm"
     "--clean"
     "--windowed"
+    "--icon"
+    "src\hefe_pdf\resources\assets\haf_pdf_mark.ico"
     "--onedir"
     "--name"
     "HefePDF"
@@ -30,6 +32,8 @@ $PyInstallerArguments = @(
     "PySide6.QtPdf"
     "--collect-submodules"
     "PySide6.QtPdfWidgets"
+    "--collect-data"
+    "hefe_pdf"
     "scripts\launcher.py"
 )
 

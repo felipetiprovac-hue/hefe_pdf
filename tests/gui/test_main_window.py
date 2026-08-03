@@ -5,15 +5,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from pypdf import PdfReader
-from PySide6.QtCore import QMimeData, QSizeF, Qt, QUrl
+from PySide6.QtCore import QMimeData, QPoint, QSizeF, Qt, QUrl
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtTest import QSignalSpy
-from PySide6.QtWidgets import QDialog, QLabel, QWidget
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox, QWidget
 
 from hefe_pdf.config import APP_NAME
-from hefe_pdf.models.visual_element import FreehandElement, TextBoxElement
+from hefe_pdf.models.visual_element import FreehandElement, ShapeElement, TextBoxElement
 from hefe_pdf.services.errors import PdfErrorCode, PdfOperationError
 from hefe_pdf.services.pdf_print_service import PrintResult
 from hefe_pdf.ui import main_window as main_window_module
@@ -413,6 +413,24 @@ def test_text_box_preview_paints_page_pixmap(qtbot) -> None:  # type: ignore[no-
     assert not target.isNull()
 
 
+def test_question_buttons_are_localized(qtbot) -> None:  # type: ignore[no-untyped-def]
+    box = QMessageBox()
+    qtbot.addWidget(box)
+    box.setStandardButtons(
+        QMessageBox.StandardButton.Discard
+        | QMessageBox.StandardButton.Cancel
+        | QMessageBox.StandardButton.Yes
+        | QMessageBox.StandardButton.No
+    )
+
+    MainWindow._localize_question_buttons(box)
+
+    assert box.button(QMessageBox.StandardButton.Discard).text() == "Sim"
+    assert box.button(QMessageBox.StandardButton.Cancel).text() == "Cancelar"
+    assert box.button(QMessageBox.StandardButton.Yes).text() == "Sim"
+    assert box.button(QMessageBox.StandardButton.No).text() == "Não"
+
+
 def test_text_box_overlay_exposes_inline_editor(qtbot) -> None:  # type: ignore[no-untyped-def]
     parent = QWidget()
     qtbot.addWidget(parent)
@@ -494,7 +512,7 @@ def test_text_box_overlay_paints_inactive_text_boxes(qtbot) -> None:  # type: ig
     assert not target.isNull()
 
 
-def test_text_box_overlay_fits_when_font_size_changes(qtbot) -> None:  # type: ignore[no-untyped-def]
+def test_text_box_overlay_preserves_size_when_font_size_changes(qtbot) -> None:  # type: ignore[no-untyped-def]
     parent = QWidget()
     qtbot.addWidget(parent)
     parent.resize(900, 700)
@@ -518,7 +536,69 @@ def test_text_box_overlay_fits_when_font_size_changes(qtbot) -> None:  # type: i
     fitted_box = overlay.current_box()
 
     assert fitted_box is not None
-    assert fitted_box[3] > element.height
+    assert fitted_box[2] == pytest.approx(element.width)
+    assert fitted_box[3] == pytest.approx(element.height)
+
+
+def test_text_box_overlay_preserves_saved_manual_size_for_long_text(qtbot) -> None:  # type: ignore[no-untyped-def]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(900, 700)
+    parent.show()
+    qtbot.waitExposed(parent)
+    overlay = TextBoxEditorOverlay(parent)
+    overlay.setGeometry(parent.rect())
+    element = TextBoxElement(
+        element_id="txt-1",
+        source_page=0,
+        text="tetetetetetetetetetetete",
+        x=0.2,
+        y=0.2,
+        width=0.12,
+        height=0.06,
+        font_size=16,
+        color="#EB5757",
+    )
+
+    overlay.show_elements(QSizeF(595, 842), (element,), element.element_id)
+
+    assert overlay.current_box() == pytest.approx((0.2, 0.2, 0.12, 0.06))
+    assert overlay._editor.isVisible()
+
+
+def test_text_box_overlay_grows_down_when_width_is_compressed(qtbot) -> None:  # type: ignore[no-untyped-def]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(900, 700)
+    parent.show()
+    qtbot.waitExposed(parent)
+    overlay = TextBoxEditorOverlay(parent)
+    overlay.setGeometry(parent.rect())
+    element = TextBoxElement(
+        element_id="txt-1",
+        source_page=0,
+        text="TesteHEFEPDFTesteHEFEPDF",
+        x=0.2,
+        y=0.2,
+        width=0.3,
+        height=0.06,
+        font_size=18,
+        color="#EB5757",
+    )
+    overlay.show_elements(QSizeF(595, 842), (element,), element.element_id)
+    start_rect = overlay._box_rect()
+    start_handle = overlay._resize_handle_rects(start_rect)["top-right"].center().toPoint()
+
+    qtbot.mousePress(overlay, Qt.MouseButton.LeftButton, pos=start_handle)
+    qtbot.mouseMove(overlay, pos=start_handle - QPoint(110, 0))
+
+    compressed_box = overlay.current_box()
+    assert compressed_box is not None
+    assert compressed_box[2] < element.width
+    assert compressed_box[3] > element.height
+    assert compressed_box[1] == pytest.approx(element.y)
+
+    qtbot.mouseRelease(overlay, Qt.MouseButton.LeftButton, pos=start_handle - QPoint(110, 0))
 
 
 def test_freehand_mode_shows_overlay_without_existing_elements(qtbot) -> None:  # type: ignore[no-untyped-def]
@@ -604,6 +684,49 @@ def test_clicking_existing_freehand_does_not_start_rect_drag(qtbot) -> None:  # 
 
     assert selected.count() == 1
     assert overlay._box is None
+
+
+def test_clicking_empty_overlay_deselects_shape_until_clicked_again(qtbot) -> None:  # type: ignore[no-untyped-def]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(900, 700)
+    parent.show()
+    qtbot.waitExposed(parent)
+    overlay = TextBoxEditorOverlay(parent)
+    overlay.setGeometry(parent.rect())
+    element = ShapeElement(
+        element_id="shape-1",
+        source_page=0,
+        kind="rectangle",
+        x=0.25,
+        y=0.25,
+        width=0.2,
+        height=0.14,
+    )
+    selected = QSignalSpy(overlay.elementSelected)
+    deselected = QSignalSpy(overlay.elementDeselected)
+
+    overlay.show_elements(QSizeF(595, 842), (element,), element.element_id)
+    assert overlay._active_id == element.element_id
+
+    qtbot.mouseClick(
+        overlay,
+        Qt.MouseButton.LeftButton,
+        pos=overlay._page_rect().topLeft().toPoint() + QPoint(10, 10),
+    )
+
+    assert deselected.count() == 1
+    assert overlay._active_id is None
+    assert overlay._box is None
+
+    qtbot.mouseClick(
+        overlay,
+        Qt.MouseButton.LeftButton,
+        pos=overlay._element_rect(element).center().toPoint(),
+    )
+
+    assert selected.count() == 1
+    assert overlay._active_id == element.element_id
 
 
 def test_custom_annotation_color_updates_freehand_style(

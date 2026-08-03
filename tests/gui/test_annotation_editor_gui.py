@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QSizeF, Qt
+from PySide6.QtCore import QPoint, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -198,6 +198,41 @@ def test_active_shape_can_be_resized_from_corner(qtbot) -> None:  # type: ignore
     assert resized_box[1] < shape.y
     assert resized_box[2] > shape.width
     assert resized_box[3] > shape.height
+
+
+def test_active_shape_preview_uses_current_edit_box(qtbot) -> None:  # type: ignore[no-untyped-def]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(900, 700)
+    parent.show()
+    overlay = TextBoxEditorOverlay(parent)
+    overlay.setGeometry(parent.rect())
+    shape = ShapeElement(
+        element_id="shape-1",
+        source_page=0,
+        kind="rectangle",
+        x=0.15,
+        y=0.15,
+        width=0.18,
+        height=0.12,
+        color="#EB5757",
+        stroke_width=2,
+        filled=True,
+    )
+    overlay.show_elements(QSizeF(600, 800), (shape,), shape.element_id)
+    old_center = overlay._element_rect(shape).center().toPoint()
+    overlay._box = QRectF(0.55, 0.55, shape.width, shape.height)
+    new_center = overlay._box_rect().center().toPoint()
+    target = QPixmap(overlay.size())
+    target.fill(QColor("#FFFFFF"))
+
+    overlay.render(target)
+
+    image = target.toImage()
+    old_rendered = image.pixelColor(old_center)
+    new_rendered = image.pixelColor(new_center)
+    assert old_rendered == QColor("#FFFFFF")
+    assert new_rendered.red() > new_rendered.green() + 80
 
 
 def test_adding_shape_turns_off_freehand_mode(

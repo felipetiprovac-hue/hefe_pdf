@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QPixmap,
+    QTextOption,
 )
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
@@ -81,6 +82,7 @@ class TextBoxEditorOverlay(QWidget):
     boxMoved = Signal(float, float, float, float)
     elementMoved = Signal(str, float, float, float, float)
     elementSelected = Signal(str)
+    elementDeselected = Signal()
     elementDeleted = Signal(str)
     freehandCreated = Signal(object)
     textEdited = Signal(str)
@@ -116,6 +118,8 @@ class TextBoxEditorOverlay(QWidget):
         self._editor.setPlaceholderText("Digite aqui")
         self._editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self._editor.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
         self._editor.textChanged.connect(self._fit_box_to_text)
         self._editor.editingFinished.connect(self._emit_text_edited)
         self._editor.appUndoRequested.connect(self.undoRequested)
@@ -171,7 +175,6 @@ class TextBoxEditorOverlay(QWidget):
             )
             should_focus_editor = not self._editor.hasFocus() and active.text == "Texto"
             del blocker
-            self._fit_box_to_text()
         else:
             should_focus_editor = False
         self.setVisible(bool(elements) or self._draw_mode)
@@ -234,6 +237,13 @@ class TextBoxEditorOverlay(QWidget):
             return
         element = self._element_at(event.position())
         if element is None:
+            if self._active_id is not None:
+                self._active_id = None
+                self._box = None
+                self._editor.hide()
+                self.elementDeselected.emit()
+                self.update()
+                event.accept()
             return
         self._active_id = element.element_id
         self.elementSelected.emit(element.element_id)
@@ -280,6 +290,8 @@ class TextBoxEditorOverlay(QWidget):
                 self._resize_image_box(delta, page_rect, active.aspect_ratio)
             else:
                 self._resize_box(delta, page_rect)
+                if isinstance(active, TextBoxElement):
+                    self._fit_text_box_height_to_current_width(page_rect)
         else:
             x = self._box_start.x() + delta.x() / page_rect.width()
             y = self._box_start.y() + delta.y() / page_rect.height()
@@ -521,16 +533,9 @@ class TextBoxEditorOverlay(QWidget):
         return QRectF(element.x, element.y, element.width, element.height)
 
     def _element_rect(self, element: VisualElement) -> QRectF:
-        box = self._element_box(element)
+        box = self._paint_box(element)
         if box is None:
-            points = element.points if isinstance(element, FreehandElement) else ()
-            if not points:
-                return QRectF()
-            min_x = min(point[0] for point in points)
-            max_x = max(point[0] for point in points)
-            min_y = min(point[1] for point in points)
-            max_y = max(point[1] for point in points)
-            box = QRectF(min_x, min_y, max(0.01, max_x - min_x), max(0.01, max_y - min_y))
+            return QRectF()
         page_rect = self._page_rect()
         return QRectF(
             page_rect.left() + box.x() * page_rect.width(),
@@ -538,6 +543,25 @@ class TextBoxEditorOverlay(QWidget):
             box.width() * page_rect.width(),
             box.height() * page_rect.height(),
         )
+
+    def _paint_box(self, element: VisualElement) -> QRectF | None:
+        if (
+            element.element_id == self._active_id
+            and self._box is not None
+            and not isinstance(element, FreehandElement)
+        ):
+            return QRectF(self._box)
+        box = self._element_box(element)
+        if box is None:
+            points = element.points if isinstance(element, FreehandElement) else ()
+            if not points:
+                return None
+            min_x = min(point[0] for point in points)
+            max_x = max(point[0] for point in points)
+            min_y = min(point[1] for point in points)
+            max_y = max(point[1] for point in points)
+            box = QRectF(min_x, min_y, max(0.01, max_x - min_x), max(0.01, max_y - min_y))
+        return box
 
     def _element_at(self, point: QPointF) -> VisualElement | None:
         for element in reversed(self._elements):
@@ -758,6 +782,25 @@ class TextBoxEditorOverlay(QWidget):
         self._box.setHeight(max(0.01, height))
         self._position_editor()
         self.update()
+
+    def _fit_text_box_height_to_current_width(self, page_rect: QRectF) -> None:
+        if self._box is None or page_rect.width() <= 0 or page_rect.height() <= 0:
+            return
+        metrics = self._editor.fontMetrics()
+        text_width = max(1.0, self._box.width() * page_rect.width() - 12)
+        visual_lines = 0
+        for line in self._editor.toPlainText().splitlines() or [self._editor.placeholderText()]:
+            line_width = max(1, metrics.horizontalAdvance(line or " "))
+            visual_lines += max(1, int((line_width - 1) / text_width) + 1)
+        desired_height = metrics.lineSpacing() * visual_lines + 18
+        minimum_height = 0.03 * page_rect.height()
+        target_height = self._clamp(
+            desired_height,
+            minimum_height,
+            (1.0 - self._box.y()) * page_rect.height(),
+        )
+        if target_height > self._box.height() * page_rect.height():
+            self._box.setHeight(target_height / page_rect.height())
 
     @staticmethod
     def _clamp(value: float, minimum: float, maximum: float) -> float:

@@ -15,11 +15,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QStyle,
     QVBoxLayout,
     QWidget,
 )
 
+from hefe_pdf.models.header_footer_config import HeaderFooterConfig
 from hefe_pdf.ui.dialogs._style import operation_dialog_stylesheet
 from hefe_pdf.ui.widgets import StepSpinBox
 
@@ -34,6 +36,7 @@ class HeaderFooterDialog(QDialog):
         source_name: str,
         page_count: int,
         initial_destination: str | Path,
+        config: HeaderFooterConfig | None = None,
     ) -> None:
         super().__init__(parent)
         if page_count < 1:
@@ -41,12 +44,13 @@ class HeaderFooterDialog(QDialog):
 
         self.page_count = page_count
         self._destination = Path(initial_destination)
+        self._remove_requested = False
 
         self.setObjectName("headerFooterDialog")
         self.setWindowTitle("Cabeçalho e rodapé")
         self.setModal(True)
-        self.setMinimumSize(600, 610)
-        self.resize(680, 680)
+        self.setMinimumSize(560, 480)
+        self.resize(680, 620)
         self.setSizeGripEnabled(False)
         self.setStyleSheet(operation_dialog_stylesheet())
 
@@ -67,7 +71,19 @@ class HeaderFooterDialog(QDialog):
         description.setWordWrap(True)
         root.addWidget(description)
 
-        options_card = QFrame(self)
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setObjectName("dialogScroll")
+        self.scroll_area.setAccessibleName("Configuracoes de cabecalho e rodape")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        content = QWidget(self.scroll_area)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(2, 2, 5, 2)
+        content_layout.setSpacing(12)
+
+        options_card = QFrame(content)
         options_card.setObjectName("dialogCard")
         options_layout = QGridLayout(options_card)
         options_layout.setContentsMargins(16, 14, 16, 16)
@@ -161,9 +177,9 @@ class HeaderFooterDialog(QDialog):
         color_label.setBuddy(self.color_edit)
         options_layout.addWidget(color_label, 9, 0)
         options_layout.addWidget(self.color_edit, 9, 1)
-        root.addWidget(options_card)
+        content_layout.addWidget(options_card)
 
-        destination_card = QFrame(self)
+        destination_card = QFrame(content)
         destination_card.setObjectName("dialogCard")
         destination_layout = QVBoxLayout(destination_card)
         destination_layout.setContentsMargins(16, 14, 16, 16)
@@ -195,7 +211,10 @@ class HeaderFooterDialog(QDialog):
         destination_row.addWidget(self.destination_edit, 1)
         destination_row.addWidget(self.browse_button)
         destination_layout.addLayout(destination_row)
-        root.addWidget(destination_card)
+        content_layout.addWidget(destination_card)
+        content_layout.addStretch(1)
+        self.scroll_area.setWidget(content)
+        root.addWidget(self.scroll_area, 1)
 
         self.validation_label = QLabel(self)
         self.validation_label.setObjectName("dialogValidation")
@@ -203,11 +222,31 @@ class HeaderFooterDialog(QDialog):
         self.validation_label.setWordWrap(True)
         root.addWidget(self.validation_label)
 
+        if config is not None:
+            self.header_edit.setText(config.header_text)
+            self.footer_edit.setText(config.footer_text)
+            self._set_combo_data(self.header_alignment_combo, config.header_alignment)
+            self._set_combo_data(self.footer_alignment_combo, config.footer_alignment)
+            self._set_combo_data(self.scope_combo, config.scope)
+            self.range_edit.setText(config.range_text)
+            self._set_combo_data(self.font_combo, config.font_name)
+            self.font_size_spin.setValue(config.font_size)
+            self.color_edit.setText(config.color)
+
         self.button_box = QDialogButtonBox(self)
         self.cancel_button = self.button_box.addButton(
             "Cancelar",
             QDialogButtonBox.ButtonRole.RejectRole,
         )
+        if config is not None and config.has_content:
+            self.remove_button = self.button_box.addButton(
+                "Remover",
+                QDialogButtonBox.ButtonRole.ActionRole,
+            )
+            self.remove_button.setObjectName("dialogSecondaryButton")
+            self.remove_button.setToolTip("Remover o cabeçalho e rodapé do documento")
+            self.remove_button.clicked.connect(self._on_remove_clicked)
+
         self.accept_button = self.button_box.addButton(
             "Aplicar textos",
             QDialogButtonBox.ButtonRole.AcceptRole,
@@ -240,8 +279,45 @@ class HeaderFooterDialog(QDialog):
         self.setTabOrder(self.cancel_button, self.accept_button)
         self._update_controls()
 
+    @Slot()
+    def _on_remove_clicked(self) -> None:
+        self._remove_requested = True
+        super().accept()
+
+    @property
+    def remove_requested(self) -> bool:
+        return self._remove_requested
+
+    @property
+    def scope(self) -> str:
+        return str(self.scope_combo.currentData())
+
+    @property
+    def range_text(self) -> str:
+        return self.range_edit.text().strip()
+
+    def get_config(self) -> HeaderFooterConfig:
+        return HeaderFooterConfig(
+            header_text=self.header_text,
+            footer_text=self.footer_text,
+            header_alignment=self.header_alignment,
+            footer_alignment=self.footer_alignment,
+            scope=self.scope,
+            range_text=self.range_text,
+            font_name=self.font_name,
+            font_size=self.font_size,
+            color=self.color,
+        )
+
+    @staticmethod
+    def _set_combo_data(combo: QComboBox, value: str) -> None:
+        index = combo.findData(value)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
     @property
     def destination(self) -> Path | None:
+
         return self._destination
 
     @property

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from importlib.resources import files
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
@@ -15,7 +17,53 @@ from hefe_pdf.resources.styles.theme import COLORS
 
 
 def application_icon() -> QIcon:
-    """Create an original HEFE page mark without third-party artwork."""
+    """Create the application icon from the packaged brand mark."""
+
+    mark = _asset_pixmap("haf_pdf_mark.png")
+    if not mark.isNull():
+        icon = QIcon()
+        for size in (16, 24, 32, 48, 64, 128, 256):
+            canvas = QPixmap(size, size)
+            canvas.fill(Qt.GlobalColor.transparent)
+            scaled = mark.scaled(
+                size,
+                size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            painter = QPainter(canvas)
+            painter.drawPixmap((size - scaled.width()) // 2, (size - scaled.height()) // 2, scaled)
+            painter.end()
+            icon.addPixmap(canvas)
+        return icon
+
+    return _generated_application_icon()
+
+
+def brand_logo_pixmap(width: int, height: int) -> QPixmap:
+    """Load the wide brand logo scaled for the requested bounds."""
+
+    pixmap = _asset_pixmap("haf_pdf_logo_wide.png")
+    if pixmap.isNull():
+        return application_icon().pixmap(width, height)
+    return pixmap.scaled(
+        width,
+        height,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+
+
+def _asset_pixmap(name: str) -> QPixmap:
+    try:
+        path = files("hefe_pdf.resources.assets").joinpath(name)
+    except (ModuleNotFoundError, FileNotFoundError):
+        return QPixmap()
+    return QPixmap(str(path))
+
+
+def _generated_application_icon() -> QIcon:
+    """Fallback page mark used when raster assets are unavailable."""
 
     icon = QIcon()
     for size in (16, 24, 32, 48, 64, 128, 256):

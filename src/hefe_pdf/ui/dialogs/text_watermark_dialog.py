@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hefe_pdf.models.watermark_config import TextWatermarkConfig
 from hefe_pdf.ui.dialogs._style import operation_dialog_stylesheet
 
 
@@ -30,9 +31,11 @@ class TextWatermarkDialog(QDialog):
         *,
         source_name: str,
         initial_destination: str | Path,
+        config: TextWatermarkConfig | None = None,
     ) -> None:
         super().__init__(parent)
         self._destination = Path(initial_destination)
+        self._remove_requested = False
 
         self.setObjectName("textWatermarkDialog")
         self.setWindowTitle("Marca d'agua")
@@ -118,10 +121,21 @@ class TextWatermarkDialog(QDialog):
         root.addWidget(self.validation_label)
         root.addStretch(1)
 
+        if config is not None:
+            self.text_edit.setText(config.text)
+
         self.button_box = QDialogButtonBox(self)
         self.cancel_button = self.button_box.addButton(
             "Cancelar", QDialogButtonBox.ButtonRole.RejectRole
         )
+        if config is not None and config.has_content:
+            self.remove_button = self.button_box.addButton(
+                "Remover", QDialogButtonBox.ButtonRole.ActionRole
+            )
+            self.remove_button.setObjectName("dialogSecondaryButton")
+            self.remove_button.setToolTip("Remover a marca d'água do documento")
+            self.remove_button.clicked.connect(self._on_remove_clicked)
+
         self.accept_button = self.button_box.addButton(
             "Aplicar marca", QDialogButtonBox.ButtonRole.AcceptRole
         )
@@ -140,6 +154,18 @@ class TextWatermarkDialog(QDialog):
         self.setTabOrder(self.browse_button, self.cancel_button)
         self.setTabOrder(self.cancel_button, self.accept_button)
         self._update_controls()
+
+    @Slot()
+    def _on_remove_clicked(self) -> None:
+        self._remove_requested = True
+        super().accept()
+
+    @property
+    def remove_requested(self) -> bool:
+        return self._remove_requested
+
+    def get_config(self) -> TextWatermarkConfig:
+        return TextWatermarkConfig(text=self.watermark_text)
 
     @property
     def watermark_text(self) -> str:

@@ -29,6 +29,9 @@ hefe-pdf = "hefe_pdf.app:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+hefe_pdf = ["resources/assets/*.ico", "resources/assets/*.png"]
+
 [tool.pytest.ini_options]
 minversion = "9.0"
 addopts = "-ra --strict-config --strict-markers"

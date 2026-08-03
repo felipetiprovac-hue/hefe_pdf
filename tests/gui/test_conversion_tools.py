@@ -221,6 +221,29 @@ def test_pdf_to_images_dialog_rotates_selected_page(
     assert dialog.image_format == "png"
 
 
+def test_pdf_to_images_dialog_keeps_action_buttons_visible_when_compact(
+    qtbot,  # type: ignore[no-untyped-def]
+    sample_pdf: Path,
+    tmp_path: Path,
+) -> None:
+    dialog = PdfToImagesDialog(initial_source=sample_pdf)
+    qtbot.addWidget(dialog)
+    dialog.destination_edit.setText(str(tmp_path))
+
+    dialog.resize(560, 460)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+
+    button_bottom = dialog.accept_button.mapTo(
+        dialog,
+        dialog.accept_button.rect().bottomRight(),
+    ).y()
+    assert dialog.minimumHeight() <= 460
+    assert dialog.scroll_area.isVisible()
+    assert dialog.accept_button.isVisible()
+    assert button_bottom <= dialog.rect().bottom()
+
+
 def test_text_watermark_dialog_uses_active_document_text_and_destination(
     qtbot,  # type: ignore[no-untyped-def]
     monkeypatch,
@@ -244,9 +267,19 @@ def test_text_watermark_dialog_uses_active_document_text_and_destination(
             captured["kwargs"] = kwargs
             self.destination = destination
             self.watermark_text = "CONFIDENCIAL"
+            self.remove_requested = False
 
         def exec(self) -> int:
             return 1
+
+        def get_config(self):  # type: ignore[no-untyped-def]
+            from hefe_pdf.models.watermark_config import TextWatermarkConfig
+
+            return TextWatermarkConfig(text=self.watermark_text)
+
+        @property
+        def continue_editing(self) -> bool:
+            return False
 
     def capture_begin_text_watermark(
         source: Path,

@@ -122,6 +122,9 @@ def light_stylesheet() -> str:
         font-size: 20pt;
         font-weight: 700;
     }}
+    QLabel#brandLogo {{
+        background: transparent;
+    }}
     QLabel#homeTitle {{
         color: {c["primary"]};
         font-size: 19pt;

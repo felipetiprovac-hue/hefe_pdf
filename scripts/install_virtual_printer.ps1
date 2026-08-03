@@ -25,6 +25,7 @@ $MinimumWindowsBuild = 22000
 $LegacyPackageName = "HefePdf.PrintSupport"
 $LegacyPackageFamilyName = "HefePdf.PrintSupport_va9mr4tk3ysqy"
 $ReceiverTaskName = "HEFE PDF - Receptor"
+$ReceiverLauncherName = "HEFE PDF - Receptor.vbs"
 $SupervisorScriptName = "run_virtual_printer_receiver.ps1"
 
 function Test-IsAdministrator {
@@ -51,6 +52,43 @@ function Resolve-HefePdfApplication {
         return (Resolve-Path -LiteralPath $DevelopmentBuild).Path
     }
     throw "HefePDF.exe nao foi encontrado. Gere o build ou informe -ApplicationPath."
+}
+
+function ConvertTo-VbsStringLiteral {
+    param([string]$Value)
+
+    return '"' + ($Value -replace '"', '""') + '"'
+}
+
+function Write-ReceiverLauncher {
+    param(
+        [string]$LauncherPath,
+        [string]$PowerShellPath,
+        [string]$SupervisorScript,
+        [string]$ApplicationPath,
+        [string]$ConfigurationPath
+    )
+
+    $Command = @(
+        "`"$PowerShellPath`""
+        "-NoProfile"
+        "-ExecutionPolicy Bypass"
+        "-WindowStyle Hidden"
+        "-File `"$SupervisorScript`""
+        "-ApplicationPath `"$ApplicationPath`""
+        "-ConfigurationPath `"$ConfigurationPath`""
+    ) -join " "
+    $LauncherSource = @(
+        'Set Shell = CreateObject("WScript.Shell")'
+        "Command = $(ConvertTo-VbsStringLiteral -Value $Command)"
+        'WScript.Quit Shell.Run(Command, 0, True)'
+    ) -join "`r`n"
+    $UnicodeWithBom = [Text.UnicodeEncoding]::new($false, $true)
+    [IO.File]::WriteAllText(
+        $LauncherPath,
+        $LauncherSource + "`r`n",
+        $UnicodeWithBom
+    )
 }
 
 function Add-PrivateDirectoryAcl {
@@ -217,20 +255,17 @@ if (-not (Test-IsAdministrator)) {
         -ErrorAction SilentlyContinue
     if (-not $RegisteredTask) {
         $ConfigPath = Join-Path $TargetLocalAppData "HefePDF\virtual-printer.json"
-        $PowerShellPath = Join-Path `
-            $env:SystemRoot `
-            "System32\WindowsPowerShell\v1.0\powershell.exe"
-        $SupervisorArguments = (
-            "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden " +
-            "-File `"$SupervisorScript`" " +
-            "-ApplicationPath `"$ResolvedApplication`" " +
-            "-ConfigurationPath `"$ConfigPath`""
-        )
-        Start-Process `
-            -FilePath $PowerShellPath `
-            -ArgumentList $SupervisorArguments `
-            -WorkingDirectory (Split-Path -Parent $ResolvedApplication) `
-            -WindowStyle Hidden
+        $ReceiverLauncher = Join-Path `
+            $TargetLocalAppData `
+            "HefePDF\$ReceiverLauncherName"
+        if (Test-Path -LiteralPath $ReceiverLauncher -PathType Leaf) {
+            $WScriptPath = Join-Path $env:SystemRoot "System32\wscript.exe"
+            Start-Process `
+                -FilePath $WScriptPath `
+                -ArgumentList "//B", "`"$ReceiverLauncher`"" `
+                -WorkingDirectory (Split-Path -Parent $ResolvedApplication) `
+                -WindowStyle Hidden
+        }
     }
     Write-Host "Impressora HEFE PDF instalada e receptor iniciado." -ForegroundColor Green
     return
@@ -241,6 +276,7 @@ $PrivateTempDirectory = Join-Path $TargetTempDirectory "HefePDF"
 $CaptureDirectory = Join-Path $PrivateTempDirectory "printer-capture"
 $ApplicationDataDirectory = Join-Path $TargetLocalAppData "HefePDF"
 $ConfigPath = Join-Path $ApplicationDataDirectory "virtual-printer.json"
+$ReceiverLauncher = Join-Path $ApplicationDataDirectory $ReceiverLauncherName
 $StartupShortcut = Join-Path $TargetStartupDirectory "HEFE PDF - Receptor de impressão.lnk"
 
 Add-PrivateDirectoryAcl -Path $PrivateTempDirectory -UserSid $TargetUserSid
@@ -306,16 +342,20 @@ Move-Item -LiteralPath $TemporaryConfig -Destination $ConfigPath -Force
 $PowerShellPath = Join-Path `
     $env:SystemRoot `
     "System32\WindowsPowerShell\v1.0\powershell.exe"
-$SupervisorArguments = (
-    "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden " +
-    "-File `"$SupervisorScript`" " +
-    "-ApplicationPath `"$ResolvedApplication`" " +
-    "-ConfigurationPath `"$ConfigPath`""
+Write-ReceiverLauncher `
+    -LauncherPath $ReceiverLauncher `
+    -PowerShellPath $PowerShellPath `
+    -SupervisorScript $SupervisorScript `
+    -ApplicationPath $ResolvedApplication `
+    -ConfigurationPath $ConfigPath
+$WScriptPath = Join-Path $env:SystemRoot "System32\wscript.exe"
+$LauncherArguments = (
+    "//B `"$ReceiverLauncher`""
 )
 try {
     $TaskAction = New-ScheduledTaskAction `
-        -Execute $PowerShellPath `
-        -Argument $SupervisorArguments `
+        -Execute $WScriptPath `
+        -Argument $LauncherArguments `
         -WorkingDirectory (Split-Path -Parent $ResolvedApplication)
     $TaskTrigger = New-ScheduledTaskTrigger -AtLogOn -User $TargetUserSid
     $TaskPrincipal = New-ScheduledTaskPrincipal `
@@ -349,8 +389,8 @@ catch {
         -ErrorAction SilentlyContinue
     $Shell = New-Object -ComObject WScript.Shell
     $Shortcut = $Shell.CreateShortcut($StartupShortcut)
-    $Shortcut.TargetPath = $PowerShellPath
-    $Shortcut.Arguments = $SupervisorArguments
+    $Shortcut.TargetPath = $WScriptPath
+    $Shortcut.Arguments = $LauncherArguments
     $Shortcut.WorkingDirectory = Split-Path -Parent $ResolvedApplication
     $Shortcut.Description = "Supervisiona o receptor da impressora HEFE PDF"
     $Shortcut.Save()

@@ -20,6 +20,7 @@ $PortName = "\\.\pipe\HefePdfVirtualPrinter"
 $LegacyPackageName = "HefePdf.PrintSupport"
 $LegacyPackageFamilyName = "HefePdf.PrintSupport_va9mr4tk3ysqy"
 $ReceiverTaskName = "HEFE PDF - Receptor"
+$ReceiverLauncherName = "HEFE PDF - Receptor.vbs"
 
 function Test-IsAdministrator {
     $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -95,6 +96,7 @@ if (-not (Test-IsAdministrator)) {
 }
 
 $ConfigPath = Join-Path $TargetLocalAppData "HefePDF\virtual-printer.json"
+$ReceiverLauncher = Join-Path $TargetLocalAppData "HefePDF\$ReceiverLauncherName"
 $StartupShortcut = Join-Path $TargetStartupDirectory "HEFE PDF - Receptor de impressão.lnk"
 $CaptureDirectory = Join-Path $TargetTempDirectory "HefePDF\printer-capture"
 $InstalledApplication = Join-Path $PSScriptRoot "HefePDF.exe"
@@ -145,6 +147,7 @@ if ($ExistingPort) {
 }
 
 Remove-Item -LiteralPath $ConfigPath -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $ReceiverLauncher -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $StartupShortcut -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $CaptureDirectory -Recurse -Force -ErrorAction SilentlyContinue
 

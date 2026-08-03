@@ -44,6 +44,9 @@ def test_virtual_printer_script_has_valid_powershell_syntax(script_name: str) ->
         assert "Register-ScheduledTask" in source
         assert "Start-ScheduledTask" in source
         assert "run_virtual_printer_receiver.ps1" in source
+        assert "HEFE PDF - Receptor.vbs" in source
+        assert "wscript.exe" in source
+        assert "Shell.Run(Command, 0, True)" in source
     if script_name == "run_virtual_printer_receiver.ps1":
         assert 'ArgumentList "--print-receiver"' in source
         assert '"--wait-for-receiver-lock"' in source
@@ -54,6 +57,7 @@ def test_virtual_printer_script_has_valid_powershell_syntax(script_name: str) ->
     if script_name == "uninstall_virtual_printer.ps1":
         assert "Stop-ScheduledTask" in source
         assert "Unregister-ScheduledTask" in source
+        assert "HEFE PDF - Receptor.vbs" in source
     if script_name == "build_installer.ps1":
         assert "Test-ProjectBuildCurrent" in source
         assert "install_virtual_printer.ps1" in source

@@ -57,8 +57,10 @@ from PySide6.QtWidgets import (
 
 from hefe_pdf.config import APP_NAME, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP
 from hefe_pdf.models.document_session import DocumentSession
+from hefe_pdf.models.header_footer_config import HeaderFooterConfig
 from hefe_pdf.models.page_state import DocumentState, SessionCheckpoint
 from hefe_pdf.models.visual_element import FreehandElement, ShapeElement
+from hefe_pdf.models.watermark_config import TextWatermarkConfig
 from hefe_pdf.resources.icons import action_icon, application_icon
 from hefe_pdf.resources.styles.theme import light_stylesheet, set_dark_theme
 from hefe_pdf.services.errors import PdfErrorCode, PdfOperationError
@@ -90,6 +92,7 @@ from hefe_pdf.ui.error_presenter import ErrorPresenter
 from hefe_pdf.ui.home_view import HomeView
 from hefe_pdf.ui.widgets import StepSpinBox
 from hefe_pdf.ui.widgets.zoom_selector import ZoomSelector
+from hefe_pdf.utils.atomic_file import paths_refer_to_same_file
 from hefe_pdf.utils.logging_setup import LOGGER_NAME
 from hefe_pdf.utils.paths import new_preview_path, remove_private_temp_file
 from hefe_pdf.utils.workers import (
@@ -147,8 +150,14 @@ class MainWindow(QMainWindow):
         self._converting_images = False
         self._converting_pdf_images = False
         self._watermarking = False
+        self._watermark_config: TextWatermarkConfig | None = None
+        self._watermark_base_source: Path | None = None
+        self._pending_watermark_config: TextWatermarkConfig | None = None
         self._numbering_pages = False
         self._adding_header_footer = False
+        self._header_footer_config: HeaderFooterConfig | None = None
+        self._header_footer_base_source: Path | None = None
+        self._pending_header_footer_config: HeaderFooterConfig | None = None
         self._updating_metadata = False
         self._compressing_pdf = False
         self._printing = False
@@ -1112,6 +1121,7 @@ class MainWindow(QMainWindow):
         self.editor_view.text_box_overlay.boxMoved.connect(self.move_active_text_box)
         self.editor_view.text_box_overlay.elementMoved.connect(self.move_visual_element)
         self.editor_view.text_box_overlay.elementSelected.connect(self.select_visual_element)
+        self.editor_view.text_box_overlay.elementDeselected.connect(self.deselect_visual_element)
         self.editor_view.text_box_overlay.elementDeleted.connect(self.delete_visual_element)
         self.editor_view.text_box_overlay.freehandCreated.connect(self.add_freehand_element)
         self.editor_view.text_box_overlay.textEdited.connect(self.update_active_text_box_text)
@@ -1374,12 +1384,13 @@ class MainWindow(QMainWindow):
         self.editor_view.pdf_view.setDocument(self._document)
         old_document.close()
         old_document.deleteLater()
-        if old_preview_path is not None:
+        if old_preview_path is not None and not self._is_reeditable_effect_base(old_preview_path):
             self._remove_private_preview(old_preview_path)
         if working_source_path is not None:
             self._remove_private_preview(working_source_path)
 
         self.session.close_document()
+        self._clear_reeditable_effect_state()
         self._active_metadata = None
         self._reset_navigation_history()
         self.editor_view.clear_document()
@@ -1486,8 +1497,7 @@ class MainWindow(QMainWindow):
             return
 
         noun = "página selecionada" if selected_count == 1 else "páginas selecionadas"
-        answer = QMessageBox.question(
-            self,
+        answer = self._ask_question(
             "Excluir páginas?",
             f"Excluir {selected_count} {noun}? Você poderá desfazer esta alteração.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -1801,8 +1811,13 @@ class MainWindow(QMainWindow):
             self,
             source_name=self.session.display_name,
             initial_destination=initial_destination,
+            config=self._watermark_config,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        if dialog.remove_requested:
+            self._remove_watermark()
             return
 
         text = dialog.watermark_text
@@ -1811,7 +1826,14 @@ class MainWindow(QMainWindow):
             return
         destination, allow_replace, continue_editing = target
 
-        effective_source = self._active_preview_path or source_path
+        if self._watermark_base_source is not None and self._watermark_base_source.exists():
+            effective_source = self._watermark_base_source
+        else:
+            effective_source = self._active_preview_path or source_path
+            if continue_editing:
+                self._watermark_base_source = effective_source
+
+        self._pending_watermark_config = dialog.get_config()
         self._begin_text_watermark(
             effective_source,
             destination,
@@ -1820,6 +1842,23 @@ class MainWindow(QMainWindow):
             continue_editing=continue_editing,
             save_suggestion=initial_destination,
         )
+
+    def _remove_watermark(self) -> None:
+        if self._watermark_base_source is not None and self._watermark_base_source.exists():
+            clean_source = self._watermark_base_source
+            self._watermark_config = None
+            self._watermark_base_source = None
+            self._adopt_tool_result(
+                clean_source,
+                save_suggestion=self._suggest_tool_destination("limpo"),
+                title="Marca d'água removida",
+                message="A marca d'água foi removida do documento.",
+                status="Marca d'água removida. Continue editando ou salve quando quiser.",
+            )
+        else:
+            self._watermark_config = None
+            self._watermark_base_source = None
+            self._set_status("Marca d'água removida.")
 
     @Slot()
     def show_page_numbering_dialog(self) -> None:
@@ -1870,8 +1909,13 @@ class MainWindow(QMainWindow):
             source_name=self.session.display_name,
             page_count=self.session.page_count,
             initial_destination=initial_destination,
+            config=self._header_footer_config,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        if dialog.remove_requested:
+            self._remove_header_footer()
             return
 
         target = self._resolve_tool_output(dialog)
@@ -1879,7 +1923,14 @@ class MainWindow(QMainWindow):
             return
         destination, allow_replace, continue_editing = target
 
-        effective_source = self._active_preview_path or source_path
+        if self._header_footer_base_source is not None and self._header_footer_base_source.exists():
+            effective_source = self._header_footer_base_source
+        else:
+            effective_source = self._active_preview_path or source_path
+            if continue_editing:
+                self._header_footer_base_source = effective_source
+
+        self._pending_header_footer_config = dialog.get_config()
         self._begin_header_footer(
             effective_source,
             destination,
@@ -1895,6 +1946,23 @@ class MainWindow(QMainWindow):
             continue_editing=continue_editing,
             save_suggestion=initial_destination,
         )
+
+    def _remove_header_footer(self) -> None:
+        if self._header_footer_base_source is not None and self._header_footer_base_source.exists():
+            clean_source = self._header_footer_base_source
+            self._header_footer_config = None
+            self._header_footer_base_source = None
+            self._adopt_tool_result(
+                clean_source,
+                save_suggestion=self._suggest_tool_destination("limpo"),
+                title="Cabeçalho e rodapé removidos",
+                message="O cabeçalho e o rodapé foram removidos do documento.",
+                status="Cabeçalho e rodapé removidos. Continue editando ou salve quando quiser.",
+            )
+        else:
+            self._header_footer_config = None
+            self._header_footer_base_source = None
+            self._set_status("Cabeçalho e rodapé removidos.")
 
     @Slot()
     def show_properties_dialog(self) -> None:
@@ -2313,6 +2381,14 @@ class MainWindow(QMainWindow):
     def select_visual_element(self, element_id: str) -> None:
         self._commit_active_text_box_editor()
         self._active_text_box_id = element_id
+        self._update_text_box_controls()
+
+    @Slot()
+    def deselect_visual_element(self) -> None:
+        if self._active_text_box_id is None:
+            return
+        self._commit_active_text_box_editor()
+        self._active_text_box_id = None
         self._update_text_box_controls()
 
     @Slot(str, float, float, float, float)
@@ -3051,6 +3127,7 @@ class MainWindow(QMainWindow):
             self._remove_private_preview(active_preview_path)
         if working_source_path is not None:
             self._remove_private_preview(working_source_path)
+        self._clear_reeditable_effect_state()
         event.accept()
 
     def _on_inspection_succeeded(self, request_id: int, result: object) -> None:
@@ -3105,7 +3182,10 @@ class MainWindow(QMainWindow):
         old_preview_path = self._active_preview_path
         old_working_source = self._working_source_path
         pending_tool = self._pending_tool_activation
-        activating_tool = pending_tool is not None and pending_tool.result_path == metadata.path
+        activating_tool = pending_tool is not None and paths_refer_to_same_file(
+            pending_tool.result_path,
+            metadata.path,
+        )
         self._active_preview_path = None
         self.thumbnail_service.reset()
         self._document = candidate
@@ -3114,7 +3194,7 @@ class MainWindow(QMainWindow):
         self.editor_view.pdf_view.setDocument(candidate)
         old_document.close()
         old_document.deleteLater()
-        if old_preview_path is not None:
+        if old_preview_path is not None and not self._is_reeditable_effect_base(old_preview_path):
             self._remove_private_preview(old_preview_path)
 
         current_page = pending_tool.current_page if activating_tool else 0
@@ -3169,11 +3249,19 @@ class MainWindow(QMainWindow):
             )
         else:
             self._pending_tool_activation = None
+            self._clear_reeditable_effect_state()
             self._set_status("Documento aberto com sucesso.")
         self.editor_view.thumbnails.setFocus(Qt.FocusReason.OtherFocusReason)
         if show_split_after_open:
             QTimer.singleShot(0, self.show_split_dialog)
-        if old_working_source is not None and old_working_source != self._working_source_path:
+        if (
+            old_working_source is not None
+            and (
+                self._working_source_path is None
+                or not paths_refer_to_same_file(old_working_source, self._working_source_path)
+            )
+            and not self._is_reeditable_effect_base(old_working_source)
+        ):
             self._remove_private_preview(old_working_source)
 
         if metadata.page_count != page_count:
@@ -3387,6 +3475,9 @@ class MainWindow(QMainWindow):
                 PdfOperationError(PdfErrorCode.UNEXPECTED, operation="watermark")
             )
             return
+        if self._pending_watermark_config is not None:
+            self._watermark_config = self._pending_watermark_config
+            self._pending_watermark_config = None
         if continue_editing:
             self._adopt_tool_result(
                 result,
@@ -3479,6 +3570,9 @@ class MainWindow(QMainWindow):
                 PdfOperationError(PdfErrorCode.UNEXPECTED, operation="header_footer")
             )
             return
+        if self._pending_header_footer_config is not None:
+            self._header_footer_config = self._pending_header_footer_config
+            self._pending_header_footer_config = None
         if continue_editing:
             self._adopt_tool_result(
                 result,
@@ -4371,6 +4465,30 @@ class MainWindow(QMainWindow):
         if pending_path is not None:
             self._remove_private_preview(pending_path)
 
+    def _reeditable_effect_bases(self) -> tuple[Path, ...]:
+        return tuple(
+            path
+            for path in (self._watermark_base_source, self._header_footer_base_source)
+            if path is not None
+        )
+
+    def _is_reeditable_effect_base(self, path: Path) -> bool:
+        candidate = Path(path)
+        return any(
+            paths_refer_to_same_file(candidate, base) for base in self._reeditable_effect_bases()
+        )
+
+    def _clear_reeditable_effect_state(self) -> None:
+        base_sources = self._reeditable_effect_bases()
+        self._watermark_config = None
+        self._watermark_base_source = None
+        self._pending_watermark_config = None
+        self._header_footer_config = None
+        self._header_footer_base_source = None
+        self._pending_header_footer_config = None
+        for base_source in base_sources:
+            self._remove_private_preview(base_source)
+
     def _remove_private_preview(
         self,
         path: Path,
@@ -4388,8 +4506,7 @@ class MainWindow(QMainWindow):
         )
 
     def _confirm_replace(self, destination: Path) -> bool:
-        answer = QMessageBox.question(
-            self,
+        answer = self._ask_question(
             "Substituir arquivo?",
             f"Já existe um arquivo chamado {destination.name}. Deseja substituí-lo?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -4457,14 +4574,42 @@ class MainWindow(QMainWindow):
         self._begin_open_pdf(result_path, confirm_dirty=False)
 
     def _confirm_close_dirty(self) -> bool:
-        answer = QMessageBox.question(
-            self,
+        answer = self._ask_question(
             "Alterações não salvas",
             "Fechar o documento e descartar as alterações não salvas?",
             QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         return answer == QMessageBox.StandardButton.Discard
+
+    def _ask_question(
+        self,
+        title: str,
+        message: str,
+        buttons: QMessageBox.StandardButton,
+        default_button: QMessageBox.StandardButton,
+    ) -> QMessageBox.StandardButton:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(title)
+        box.setText(message)
+        box.setStandardButtons(buttons)
+        box.setDefaultButton(default_button)
+        self._localize_question_buttons(box)
+        return QMessageBox.StandardButton(box.exec())
+
+    @staticmethod
+    def _localize_question_buttons(box: QMessageBox) -> None:
+        labels = {
+            QMessageBox.StandardButton.Yes: "Sim",
+            QMessageBox.StandardButton.No: "Não",
+            QMessageBox.StandardButton.Discard: "Sim",
+            QMessageBox.StandardButton.Cancel: "Cancelar",
+        }
+        for standard_button, label in labels.items():
+            button = box.button(standard_button)
+            if button is not None:
+                button.setText(label)
 
     def _initial_open_directory(self) -> Path:
         if self._working_save_suggestion is not None:

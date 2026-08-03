@@ -105,6 +105,13 @@ def test_write_pages_applies_text_boxes(
     assert "APROVADO PELO HEFE" in (reader.pages[1].extract_text() or "")
 
 
+def test_text_wrap_splits_long_words_to_fit_narrow_boxes() -> None:
+    lines = PdfPageService._wrap_text("TesteHEFEPDF", width=22, font_size=10)
+
+    assert "".join(lines) == "TesteHEFEPDF"
+    assert all(len(line) <= 4 for line in lines)
+
+
 def test_write_pages_applies_visual_layers(
     sample_pdf: Path,
     tmp_path: Path,

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from hefe_pdf.resources.icons import action_icon
+from hefe_pdf.resources.icons import action_icon, brand_logo_pixmap
 
 
 class HomeView(QWidget):
@@ -73,20 +73,21 @@ class HomeView(QWidget):
 
         brand_row = QHBoxLayout()
         brand_row.setSpacing(14)
-        mark = QLabel("H", hero)
-        mark.setObjectName("brandMark")
-        mark.setFixedSize(52, 52)
-        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        brand_row.addWidget(mark)
+        logo = QLabel(hero)
+        logo.setObjectName("brandLogo")
+        logo.setAccessibleName("Logo HAF PDF")
+        logo.setFixedSize(314, 138)
+        logo.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        logo.setPixmap(brand_logo_pixmap(314, 138))
+        brand_row.addWidget(logo)
 
         brand_copy = QVBoxLayout()
         brand_copy.setSpacing(1)
-        title = QLabel("HEFE PDF", hero)
-        title.setObjectName("homeTitle")
         subtitle = QLabel("Seus documentos, do seu jeito.", hero)
         subtitle.setObjectName("homeSubtitle")
-        brand_copy.addWidget(title)
+        brand_copy.addStretch(1)
         brand_copy.addWidget(subtitle)
+        brand_copy.addStretch(1)
         brand_row.addLayout(brand_copy, 1)
         hero_layout.addLayout(brand_row)
 

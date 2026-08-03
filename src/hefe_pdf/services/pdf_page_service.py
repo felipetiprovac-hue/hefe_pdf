@@ -504,8 +504,13 @@ class PdfPageService:
             if not words:
                 lines.append("")
                 continue
-            line = words[0]
-            for word in words[1:]:
+            chunks = [
+                word[index : index + max_characters]
+                for word in words
+                for index in range(0, len(word), max_characters)
+            ]
+            line = chunks[0]
+            for word in chunks[1:]:
                 candidate = f"{line} {word}"
                 if len(candidate) <= max_characters:
                     line = candidate

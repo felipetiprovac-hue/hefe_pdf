@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QStyle,
     QVBoxLayout,
     QWidget,
@@ -73,7 +74,19 @@ class PdfToImagesDialog(QDialog):
         description.setWordWrap(True)
         root.addWidget(description)
 
-        source_card = QFrame(self)
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setObjectName("dialogScroll")
+        self.scroll_area.setAccessibleName("Configuracoes da exportacao para imagens")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        content = QWidget(self.scroll_area)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(2, 2, 5, 2)
+        content_layout.setSpacing(10)
+
+        source_card = QFrame(content)
         source_card.setObjectName("dialogCard")
         source_layout = QVBoxLayout(source_card)
         source_layout.setContentsMargins(12, 10, 12, 12)
@@ -110,9 +123,9 @@ class PdfToImagesDialog(QDialog):
         source_row.addWidget(self.add_button)
         source_row.addWidget(self.remove_source_button)
         source_layout.addLayout(source_row)
-        root.addWidget(source_card)
+        content_layout.addWidget(source_card)
 
-        pages_card = QFrame(self)
+        pages_card = QFrame(content)
         pages_card.setObjectName("dialogCard")
         pages_layout = QVBoxLayout(pages_card)
         pages_layout.setContentsMargins(12, 10, 12, 12)
@@ -185,9 +198,9 @@ class PdfToImagesDialog(QDialog):
         controls.addWidget(self.rotate_left_button)
         controls.addWidget(self.rotate_right_button)
         pages_layout.addLayout(controls)
-        root.addWidget(pages_card)
+        content_layout.addWidget(pages_card)
 
-        destination_card = QFrame(self)
+        destination_card = QFrame(content)
         destination_card.setObjectName("dialogCard")
         destination_layout = QVBoxLayout(destination_card)
         destination_layout.setContentsMargins(12, 10, 12, 12)
@@ -252,7 +265,10 @@ class PdfToImagesDialog(QDialog):
         format_buttons.addWidget(self.jpeg_radio)
         format_buttons.addStretch(1)
         destination_layout.addLayout(format_buttons)
-        root.addWidget(destination_card)
+        content_layout.addWidget(destination_card)
+        content_layout.addStretch(1)
+        self.scroll_area.setWidget(content)
+        root.addWidget(self.scroll_area, 1)
 
         self.validation_label = QLabel(self)
         self.validation_label.setObjectName("dialogValidation")

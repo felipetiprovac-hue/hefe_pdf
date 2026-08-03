@@ -186,12 +186,16 @@ def test_delete_then_undo_and_redo_rebuilds_real_preview(
 ) -> None:  # type: ignore[no-untyped-def]
     questions: list[str] = []
 
-    def confirm_delete(*args: object) -> QMessageBox.StandardButton:
-        questions.append(str(args[2]))
+    def confirm_delete(
+        _title: str,
+        message: str,
+        *_args: object,
+    ) -> QMessageBox.StandardButton:
+        questions.append(str(message))
         return QMessageBox.StandardButton.Yes
 
-    monkeypatch.setattr(QMessageBox, "question", staticmethod(confirm_delete))
     open_and_wait(qtbot, window, sample_pdf)
+    monkeypatch.setattr(window, "_ask_question", confirm_delete)
     window._on_thumbnail_selection_changed({1})
 
     window.delete_selected_pages()
